@@ -41,6 +41,7 @@ class Task(db.Document):
     actual_hours = db.FloatField()
     deadline = db.DateTimeField()
     status = db.StringField(max_length=20, default='pending') # pending / in_progress / completed
+    proof_url = db.StringField()
     created_at = db.DateTimeField(default=datetime.utcnow)
     team = db.ReferenceField('Team')        # team that owns this task
     assigned_by = db.ReferenceField('Employee')  # team leader who assigned

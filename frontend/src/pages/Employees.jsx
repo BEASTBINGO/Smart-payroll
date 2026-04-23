@@ -110,6 +110,7 @@ export default function Employees() {
               <th>Department</th>
               <th>Status</th>
               <th>Salary</th>
+              <th>Bank Details</th>
               <th style={{ textAlign: 'right' }}>Actions</th>
             </tr>
           </thead>
@@ -133,6 +134,17 @@ export default function Employees() {
                     </span>
                   </td>
                   <td style={{ fontWeight: 500 }}>₹{emp.salary?.toLocaleString('en-IN')}/yr</td>
+                  <td>
+                    {emp.bank_name ? (
+                      <div>
+                        <div style={{ fontSize: '0.85rem', fontWeight: 500 }}>{emp.bank_name}</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Acct: {emp.bank_account_number}</div>
+                        <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>IFSC: {emp.bank_ifsc}</div>
+                      </div>
+                    ) : (
+                      <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>Not provided</span>
+                    )}
+                  </td>
                   <td style={{ textAlign: 'right' }}>
                     {isAdmin && (
                       <button 

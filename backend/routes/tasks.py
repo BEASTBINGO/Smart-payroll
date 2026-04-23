@@ -44,6 +44,7 @@ def get_all_tasks():
             'actual_hours': task.actual_hours,
             'deadline': task.deadline.isoformat() if task.deadline else None,
             'status': task.status,
+            'proof_url': getattr(task, 'proof_url', None),
             'created_at': task.created_at.isoformat() if task.created_at else None
         })
     return jsonify(result), 200
@@ -131,7 +132,8 @@ def my_tasks():
             'estimated_hours': task.estimated_hours,
             'actual_hours': task.actual_hours,
             'deadline': task.deadline.isoformat() if task.deadline else None,
-            'status': task.status
+            'status': task.status,
+            'proof_url': getattr(task, 'proof_url', None)
         })
     return jsonify(result), 200
 
@@ -176,10 +178,22 @@ def update_task_status(id):
 
     if 'actual_hours' in data:
         task.actual_hours = data['actual_hours']
-    if 'title' in data and is_admin:
-        task.title = data['title']
-    if 'assigned_to' in data and is_admin:
-        task.assigned_to = Employee.objects(id=data['assigned_to']).first()
+    if 'proof_url' in data:
+        task.proof_url = data['proof_url']
+    if is_admin or is_assigner:
+        if 'title' in data:
+            task.title = data['title']
+        if 'assigned_to' in data:
+            task.assigned_to = Employee.objects(id=data['assigned_to']).first() if data['assigned_to'] else None
+        if 'complexity_score' in data:
+            task.complexity_score = int(data['complexity_score'])
+        if 'estimated_hours' in data:
+            task.estimated_hours = float(data['estimated_hours'])
+        if 'deadline' in data and data['deadline']:
+            try:
+                task.deadline = datetime.fromisoformat(data['deadline'].replace('Z', '+00:00'))
+            except ValueError:
+                pass
 
     task.save()
 
@@ -234,6 +248,7 @@ def get_pending_review():
             'actual_hours': task.actual_hours,
             'deadline': task.deadline.isoformat() if task.deadline else None,
             'status': task.status,
+            'proof_url': getattr(task, 'proof_url', None),
             'created_at': task.created_at.isoformat() if task.created_at else None
         })
     return jsonify(result), 200

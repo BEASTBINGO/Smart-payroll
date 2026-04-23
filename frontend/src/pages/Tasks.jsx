@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import {
   CheckSquare, Plus, Clock, AlertCircle, CheckCircle2,
-  Trash2, X, ShieldCheck, ShieldX, Eye, PlayCircle, UserCheck
+  Trash2, X, ShieldCheck, ShieldX, Eye, PlayCircle, UserCheck, Edit2
 } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
@@ -27,6 +27,7 @@ export default function Tasks() {
   const [showModal, setShowModal]   = useState(false);
   const [filterStatus, setFilterStatus] = useState('all');
   const [reviewModal, setReviewModal]   = useState(null);
+  const [editModal, setEditModal]       = useState(null);
 
   const [formData, setFormData] = useState({
     title: '', assigned_to: '', complexity_score: 1,
@@ -96,6 +97,23 @@ export default function Tasks() {
     }
   };
 
+  const handleEditTask = async (e) => {
+    e.preventDefault();
+    try {
+      await api.put(`/tasks/${editModal.id}`, {
+        title: editModal.title,
+        assigned_to: editModal.assigned_to || null,
+        complexity_score: parseInt(editModal.complexity_score),
+        estimated_hours: parseFloat(editModal.estimated_hours),
+        deadline: editModal.deadline
+      });
+      setEditModal(null);
+      fetchTasks();
+    } catch (e) {
+      alert(e.response?.data?.error || 'Failed to update task');
+    }
+  };
+
   const updateStatus = async (id, status) => {
     try {
       await api.put(`/tasks/${id}`, { status });
@@ -117,7 +135,14 @@ export default function Tasks() {
 
   const markForReview = async (id) => {
     if (!window.confirm('Submit this task for verification?')) return;
-    await updateStatus(id, 'pending_review');
+    const proofUrl = window.prompt('Enter an optional link to your work (e.g. Google Drive/Github) or leave blank:');
+    if (proofUrl === null) return;
+    try {
+      await api.put(`/tasks/${id}`, { status: 'pending_review', proof_url: proofUrl });
+      setTasks(prev => prev.map(t => t.id === id ? { ...t, status: 'pending_review', proof_url: proofUrl } : t));
+    } catch (e) {
+      alert(e.response?.data?.error || 'Failed to update task');
+    }
   };
 
   const deleteTask = async (id) => {
@@ -226,11 +251,15 @@ export default function Tasks() {
                 const st = STATUS_STYLES[task.status] || STATUS_STYLES.pending;
                 const isAssignedToMe = task.assigned_to === currentEmp?.id;
                 const canVerify = isAdmin || (task.assigned_by === currentEmp?.id);
+                const isOverdue = task.deadline && new Date(task.deadline) < new Date() && task.status !== 'completed';
                 
                 return (
                   <tr key={task.id} style={{ borderBottom: '1px solid var(--border)', background: task.status === 'pending_review' ? 'rgba(234,88,12,0.03)' : 'transparent' }}>
                     <td style={{ padding: '1rem' }}>
-                      <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>{task.title}</div>
+                      <div style={{ fontWeight: 600, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                        {task.title}
+                        {isOverdue && <span style={{ fontSize: '0.7rem', padding: '0.15rem 0.4rem', borderRadius: '4px', background: 'rgba(239,68,68,0.1)', color: '#EF4444', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}><AlertCircle size={10} /> OVERDUE</span>}
+                      </div>
                       <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Complexity: {COMPLEXITY_LABEL[task.complexity_score]} | {task.estimated_hours}h</div>
                     </td>
                     <td style={{ padding: '1rem' }}>
@@ -248,7 +277,8 @@ export default function Tasks() {
                         {isAssignedToMe && task.status === 'pending' && <button className="action-btn" style={{ background: '#6366F1', color: '#fff' }} onClick={() => startTask(task.id)}><PlayCircle size={14} /> Start</button>}
                         {isAssignedToMe && (task.status === 'in_progress' || task.status === 'pending') && <button className="action-btn" style={{ background: '#10B981', color: '#fff' }} onClick={() => markForReview(task.id)}><CheckCircle2 size={14} /> Mark Done</button>}
                         {canVerify && task.status === 'pending_review' && <button className="action-btn" style={{ background: '#EA580C', color: '#fff' }} onClick={() => setReviewModal(task)}><ShieldCheck size={14} /> Verify</button>}
-                        {(isAdmin || task.assigned_by === currentEmp?.id) && <button onClick={() => deleteTask(task.id)} style={{ color: '#EF4444', border: 'none', background: 'none', cursor: 'pointer' }}><Trash2 size={16} /></button>}
+                        {(isAdmin || task.assigned_by === currentEmp?.id) && <button onClick={() => setEditModal(task)} style={{ color: '#3B82F6', border: 'none', background: 'none', cursor: 'pointer' }} title="Edit"><Edit2 size={16} /></button>}
+                        {(isAdmin || task.assigned_by === currentEmp?.id) && <button onClick={() => deleteTask(task.id)} style={{ color: '#EF4444', border: 'none', background: 'none', cursor: 'pointer' }} title="Delete"><Trash2 size={16} /></button>}
                       </div>
                     </td>
                   </tr>
@@ -270,6 +300,12 @@ export default function Tasks() {
             <div style={{ background: 'rgba(234,88,12,0.05)', padding: '1.25rem', borderRadius: '16px', marginBottom: '1.5rem', border: '1px solid rgba(234,88,12,0.1)' }}>
               <div style={{ fontWeight: 700, color: '#EA580C', marginBottom: '0.5rem' }}>{reviewModal.title}</div>
               <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>Assigned to: {reviewModal.assignee_name} | Complexity: {COMPLEXITY_LABEL[reviewModal.complexity_score]}</div>
+              {reviewModal.proof_url && (
+                <div style={{ marginTop: '0.75rem', paddingTop: '0.75rem', borderTop: '1px solid rgba(234,88,12,0.1)' }}>
+                  <span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)' }}>Work Proof:</span>
+                  <a href={reviewModal.proof_url.startsWith('http') ? reviewModal.proof_url : `https://${reviewModal.proof_url}`} target="_blank" rel="noreferrer" style={{ display: 'block', fontSize: '0.85rem', color: '#6366F1', wordBreak: 'break-all', marginTop: '0.25rem' }}>{reviewModal.proof_url}</a>
+                </div>
+              )}
             </div>
             <p style={{ fontSize: '0.9rem', color: 'var(--text-muted)', marginBottom: '2rem', lineHeight: 1.6 }}>Verify the deliverables. Approval will close the task and trigger bonus points. Rejection will send it back for revision.</p>
             <div style={{ display: 'flex', gap: '1rem' }}>
@@ -315,6 +351,50 @@ export default function Tasks() {
                 </div>
               </div>
               <button className="btn btn-primary" type="submit" style={{ width: '100%', padding: '1rem', borderRadius: '12px', fontWeight: 700 }}>Deploy Task</button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Task Modal */}
+      {editModal && (
+        <div className="modal-overlay" style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, WebkitBackdropFilter: 'blur(4px)', backdropFilter: 'blur(4px)' }}>
+          <div className="glass-card" style={{ width: '500px', background: 'var(--surface-main)', padding: '2rem', borderRadius: '24px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
+              <h2 style={{ fontSize: '1.25rem', fontWeight: 800 }}>Edit Task</h2>
+              <button onClick={() => setEditModal(null)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}><X /></button>
+            </div>
+            <form onSubmit={handleEditTask}>
+              <div className="form-group" style={{ marginBottom: '1.25rem' }}>
+                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.5rem' }}>Task Title</label>
+                <input required className="form-input" style={{ width: '100%', padding: '0.75rem', borderRadius: '10px', border: '1px solid var(--border)', background: 'var(--surface-secondary)' }} value={editModal.title} onChange={e => setEditModal({ ...editModal, title: e.target.value })} />
+              </div>
+              <div className="form-group" style={{ marginBottom: '1.25rem' }}>
+                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.5rem' }}>Assign To</label>
+                <select required className="form-input" style={{ width: '100%', padding: '0.75rem', borderRadius: '10px', border: '1px solid var(--border)', background: 'var(--surface-secondary)' }} value={editModal.assigned_to || ''} onChange={e => setEditModal({ ...editModal, assigned_to: e.target.value })}>
+                  <option value="">Select individual...</option>
+                  {assignableEmployees.map(emp => <option key={emp.id} value={emp.id}>{emp.name} ({emp.role})</option>)}
+                </select>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '2rem' }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.5rem' }}>Complexity</label>
+                  <select className="form-input" style={{ width: '100%', padding: '0.75rem', borderRadius: '10px' }} value={editModal.complexity_score} onChange={e => setEditModal({ ...editModal, complexity_score: e.target.value })}>
+                    <option value={1}>Low</option>
+                    <option value={2}>Medium</option>
+                    <option value={3}>High</option>
+                  </select>
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.5rem' }}>Hours</label>
+                  <input type="number" className="form-input" style={{ width: '100%', padding: '0.75rem', borderRadius: '10px' }} value={editModal.estimated_hours} onChange={e => setEditModal({ ...editModal, estimated_hours: e.target.value })} />
+                </div>
+              </div>
+              <div className="form-group" style={{ marginBottom: '2rem' }}>
+                <label style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, marginBottom: '0.5rem' }}>Deadline</label>
+                <input type="datetime-local" className="form-input" style={{ width: '100%', padding: '0.75rem', borderRadius: '10px' }} value={editModal.deadline ? new Date(new Date(editModal.deadline).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ''} onChange={e => setEditModal({ ...editModal, deadline: new Date(e.target.value).toISOString() })} />
+              </div>
+              <button className="btn btn-primary" type="submit" style={{ width: '100%', padding: '1rem', borderRadius: '12px', fontWeight: 700 }}>Save Changes</button>
             </form>
           </div>
         </div>

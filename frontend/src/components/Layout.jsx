@@ -1,10 +1,27 @@
 import { Outlet, Navigate, Link, useLocation } from 'react-router-dom';
+import { useState, useEffect } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { LayoutDashboard, Users, Briefcase, CheckSquare, CreditCard, Calendar, Clock, LogOut, Loader2, TrendingUp } from 'lucide-react';
+import { LayoutDashboard, Users, Briefcase, CheckSquare, CreditCard, Calendar, Clock, LogOut, Loader2, TrendingUp, Sun, Moon } from 'lucide-react';
 
 export default function Layout() {
   const { user, loading, logout } = useAuth();
   const location = useLocation();
+
+  const [isDark, setIsDark] = useState(() => {
+    return localStorage.getItem('theme') === 'dark' || (!('theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  });
+
+  useEffect(() => {
+    if (isDark) {
+      document.documentElement.classList.add('dark');
+      document.documentElement.classList.remove('light');
+      localStorage.setItem('theme', 'dark');
+    } else {
+      document.documentElement.classList.add('light');
+      document.documentElement.classList.remove('dark');
+      localStorage.setItem('theme', 'light');
+    }
+  }, [isDark]);
 
   if (loading) {
     return (
@@ -131,8 +148,10 @@ export default function Layout() {
             {new Date().toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}
           </div>
           
-          <div style={{ display: 'flex', gap: '1rem' }}>
-            {/* Action buttons could go here */}
+          <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
+            <button onClick={() => setIsDark(!isDark)} style={{ background: 'var(--surface-secondary)', border: '1px solid var(--border)', borderRadius: '50%', width: '36px', height: '36px', cursor: 'pointer', color: 'var(--text-main)', display: 'flex', alignItems: 'center', justifyContent: 'center', transition: 'all 0.2s' }} title="Toggle Theme">
+              {isDark ? <Sun size={18} /> : <Moon size={18} />}
+            </button>
           </div>
         </div>
         

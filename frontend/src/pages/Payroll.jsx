@@ -5,6 +5,8 @@ import {
   ArrowRight, RefreshCw, ChevronDown, ChevronUp, Calendar,
   DollarSign, Users, Activity
 } from 'lucide-react';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import api from '../services/api';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -220,6 +222,7 @@ export default function Payroll() {
   const [txnLoading, setTxnLoading] = useState(false);
   const [activeTab, setActiveTab]   = useState('history'); // 'history' | 'transactions'
   const [showPayModal, setShowPayModal] = useState(false);
+  const [paymentSuccess, setPaymentSuccess] = useState(null);
   const [payTarget, setPayTarget]   = useState({ type: 'all', value: '', month: '' });
   const [filterMonth, setFilterMonth] = useState('');
   const [processing, setProcessing] = useState(false);
@@ -273,12 +276,65 @@ export default function Payroll() {
       // refresh transactions so flow is visible
       await fetchTransactions();
       setActiveTab('transactions');
-      alert(res.data.message);
+      setPaymentSuccess(res.data);
     } catch (err) {
       alert(err.response?.data?.error || 'Failed to auto-generate payrolls');
     } finally {
       setProcessing(false);
     }
+  };
+
+  const generatePDF = (payroll) => {
+    const doc = new jsPDF();
+    
+    // Header
+    doc.setFontSize(22);
+    doc.setTextColor(79, 70, 229);
+    doc.text('Smart Payroll', 14, 22);
+    
+    doc.setFontSize(10);
+    doc.setTextColor(100);
+    doc.text('Official Salary Slip', 14, 30);
+    doc.text(`Generated: ${new Date().toLocaleDateString()}`, 14, 35);
+    
+    // Employee Info
+    doc.setFontSize(12);
+    doc.setTextColor(20);
+    doc.text('Employee Details', 14, 50);
+    
+    autoTable(doc, {
+      startY: 55,
+      theme: 'plain',
+      styles: { fontSize: 10, cellPadding: 2 },
+      body: [
+        ['Name:', payroll.employee_name, 'Month:', payroll.month],
+        ['Employee ID:', payroll.employee_id?.slice(-6).toUpperCase() || 'N/A', 'Status:', 'Paid'],
+      ],
+    });
+
+    // Earnings & Deductions Table
+    autoTable(doc, {
+      startY: doc.lastAutoTable.finalY + 15,
+      theme: 'grid',
+      headStyles: { fillColor: [79, 70, 229] },
+      head: [['Description', 'Amount (INR)']],
+      body: [
+        ['Basic Salary', fmt(payroll.basic_salary)],
+        ['Bonus', fmt(payroll.bonus)],
+        ['Overtime Pay', fmt(payroll.overtime_pay)],
+        ['Tax (10%)', `-${fmt(payroll.tax)}`],
+        ['Other Deductions', `-${fmt(payroll.deductions)}`],
+      ],
+      footStyles: { fillColor: [16, 185, 129] },
+      foot: [['Net Salary Payable', fmt(payroll.net_salary)]]
+    });
+    
+    // Footer message
+    doc.setFontSize(9);
+    doc.setTextColor(150);
+    doc.text('This is a computer generated document and requires no signature.', 14, doc.lastAutoTable.finalY + 20);
+
+    doc.save(`Payslip_${payroll.employee_name.replace(' ', '_')}_${payroll.month}.pdf`);
   };
 
   const months   = [...new Set(payrolls.map(p => p.month))].sort((a, b) => b.localeCompare(a));
@@ -298,6 +354,15 @@ export default function Payroll() {
       {/* CSS for spin animation */}
       <style>{`
         @keyframes spin { from{transform:rotate(0deg)} to{transform:rotate(360deg)} }
+        @keyframes popIn { 
+          0% { opacity: 0; transform: scale(0.5); }
+          70% { transform: scale(1.1); }
+          100% { opacity: 1; transform: scale(1); }
+        }
+        @keyframes fadeIn {
+          from { opacity: 0; transform: translateY(10px); }
+          to { opacity: 1; transform: translateY(0); }
+        }
         .tab-btn { background:none; border:none; cursor:pointer; padding:0.5rem 1.25rem;
           font-size:0.88rem; font-weight:600; border-radius:8px; transition:all 0.2s; }
         .tab-btn.active { background:var(--primary); color:#fff; }
@@ -480,6 +545,7 @@ export default function Payroll() {
                       <th>Employee Name</th>
                       <th>Department</th>
                       <th>Base Salary / yr</th>
+                      <th>Bank Details</th>
                       <th>Status</th>
                       <th style={{ textAlign: 'right' }}>Action</th>
                     </tr>
@@ -493,6 +559,17 @@ export default function Payroll() {
                         </td>
                         <td>{emp.department}</td>
                         <td>{fmt(emp.salary)}</td>
+                        <td>
+                          {emp.bank_account_number ? (
+                            <div>
+                              <div style={{ fontSize: '0.85rem', fontWeight: 600, color: 'var(--text-main)' }}>{emp.bank_name || 'Bank'}</div>
+                              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontFamily: 'monospace' }}>A/C: {emp.bank_account_number}</div>
+                              <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontFamily: 'monospace' }}>IFSC: {emp.bank_ifsc}</div>
+                            </div>
+                          ) : (
+                            <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontStyle: 'italic' }}>Not provided</span>
+                          )}
+                        </td>
                         <td><span className={`badge ${emp.status === 'active' ? 'active' : 'inactive'}`}>{emp.status}</span></td>
                         <td style={{ textAlign: 'right' }}>
                           <button
@@ -540,13 +617,14 @@ export default function Payroll() {
                   <th>Tax</th>
                   <th>Deductions</th>
                   <th style={{ color: '#10B981' }}>Net Salary</th>
+                  <th style={{ textAlign: 'right' }}>Action</th>
                 </tr>
               </thead>
               <tbody>
                 {loading ? (
-                  <tr><td colSpan="8" style={{ textAlign: 'center', padding: '2rem' }}>Loading payroll...</td></tr>
+                  <tr><td colSpan="9" style={{ textAlign: 'center', padding: '2rem' }}>Loading payroll...</td></tr>
                 ) : filtered.length === 0 ? (
-                  <tr><td colSpan="8" style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
+                  <tr><td colSpan="9" style={{ textAlign: 'center', padding: '3rem', color: 'var(--text-muted)' }}>
                     No payroll records found.
                   </td></tr>
                 ) : filtered.map(p => (
@@ -564,6 +642,11 @@ export default function Payroll() {
                     <td style={{ color: '#EF4444' }}>-{fmt(p.tax)}</td>
                     <td style={{ color: '#EF4444' }}>-{fmt(p.deductions)}</td>
                     <td style={{ fontWeight: 700, color: '#10B981' }}>{fmt(p.net_salary)}</td>
+                    <td style={{ textAlign: 'right' }}>
+                      <button onClick={() => generatePDF(p)} style={{ background: 'rgba(99,102,241,0.1)', color: '#6366F1', border: 'none', padding: '0.4rem 0.75rem', borderRadius: '6px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.75rem', fontWeight: 600 }}>
+                        <Download size={14} /> PDF
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -657,6 +740,71 @@ export default function Payroll() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ══════════════════════════════════════════════════════════════════
+          PAYMENT SUCCESS MODAL
+      ══════════════════════════════════════════════════════════════════ */}
+      {paymentSuccess && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.6)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100, backdropFilter: 'blur(4px)', WebkitBackdropFilter: 'blur(4px)' }}>
+          <div className="glass-card" style={{ maxWidth: 420, width: '100%', textAlign: 'center', padding: '3rem 2.5rem', animation: 'fadeIn 0.4s ease-out' }}>
+            <div style={{
+              width: 90, height: 90, borderRadius: '50%', background: 'rgba(16,185,129,0.1)',
+              display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1.5rem',
+              animation: 'popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275)'
+            }}>
+              <CheckCircle size={50} color="#10B981" />
+            </div>
+            
+            <h2 style={{ fontSize: '1.75rem', fontWeight: 800, marginBottom: '0.5rem', color: 'var(--text-main)' }}>Payment Successful!</h2>
+            <p style={{ color: 'var(--text-muted)', marginBottom: '2rem', fontSize: '0.95rem' }}>{paymentSuccess.message}</p>
+            
+            <div style={{ background: 'var(--surface-secondary)', padding: '1.25rem', borderRadius: 14, marginBottom: '2rem', textAlign: 'left', border: '1px solid var(--border)' }}>
+              
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem', marginBottom: '1rem', paddingBottom: '1rem', borderBottom: '1px dashed var(--border)' }}>
+                <div>
+                  <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.25rem' }}>Transaction ID</div>
+                  <div style={{ fontWeight: 700, fontSize: '0.9rem', fontFamily: 'monospace', color: 'var(--text-main)' }}>#{paymentSuccess.transaction_id?.slice(-8).toUpperCase() || 'TXN1029'}</div>
+                </div>
+                <div>
+                  <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.25rem' }}>Timestamp</div>
+                  <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-main)' }}>{new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</div>
+                </div>
+                <div>
+                  <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.25rem' }}>Employees Paid</div>
+                  <div style={{ fontWeight: 700, fontSize: '1rem', color: 'var(--text-main)' }}>{paymentSuccess.payrolls.length} <Users size={12} style={{ display: 'inline', color: 'var(--text-muted)' }}/></div>
+                </div>
+                <div>
+                  <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.25rem' }}>Method</div>
+                  <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-main)' }}>NEFT / Auto</div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '1rem' }}>
+                <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>Total Amount Deducted</span>
+                <span style={{ fontWeight: 800, color: '#10B981', fontSize: '1.25rem' }}>
+                  {fmt(paymentSuccess.payrolls.reduce((s, p) => s + p.net_salary, 0))}
+                </span>
+              </div>
+
+              {/* Employee Breakdown Scroll Box */}
+              <div style={{ background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, padding: '0.5rem', maxHeight: 120, overflowY: 'auto' }}>
+                <div style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--text-muted)', marginBottom: '0.5rem', padding: '0 0.25rem' }}>Beneficiary Breakdown</div>
+                {paymentSuccess.payrolls.map(p => (
+                  <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '0.35rem 0.25rem', borderBottom: '1px solid var(--border)' }}>
+                    <span style={{ fontSize: '0.85rem', fontWeight: 500, color: 'var(--text-main)' }}>{p.employee_name}</span>
+                    <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#10B981' }}>{fmt(p.net_salary)}</span>
+                  </div>
+                ))}
+              </div>
+
+            </div>
+            
+            <button className="btn" style={{ background: '#10B981', color: 'white', padding: '1rem', borderRadius: 12, fontSize: '1rem', fontWeight: 700 }} onClick={() => setPaymentSuccess(null)}>
+              Continue to Dashboard
+            </button>
           </div>
         </div>
       )}
